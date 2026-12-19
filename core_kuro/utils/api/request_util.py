@@ -1,6 +1,6 @@
 import asyncio
 from enum import IntEnum
-from typing import Any, Dict, Union, Generic, TypeVar, Optional
+from typing import Any, Dict, Union, Generic, TypeVar, ClassVar, Optional
 
 from pydantic import (
     Field,
@@ -134,6 +134,7 @@ class KuroApiResp(BaseModel, Generic[T]):
     code: int = Field(0, description="状态码")
     msg: str = Field("", description="消息")
     data: Optional[T] = Field(None, description="数据")
+    notify_master: ClassVar[bool] = True
 
     @computed_field
     @property
@@ -171,7 +172,7 @@ class KuroApiResp(BaseModel, Generic[T]):
 
     @model_validator(mode="after")
     def _post_validate(self) -> "KuroApiResp[T]":
-        if check_send_master_info(self.code, self.msg, self.data):
+        if check_send_master_info(self.code, self.msg, self.data) and self.notify_master:
             try:
                 # 系统维护提示走单独的长 cd, 其余走默认 cd
                 sender = (

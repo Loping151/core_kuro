@@ -36,6 +36,7 @@ from .api import (
 
 
 class KuroApi:
+    resp_model = KuroApiResp
     ssl_verify = True
     captcha_solver = get_solver()
     if captcha_solver:
@@ -343,7 +344,7 @@ class KuroApi:
 
                 logger.debug(f"[鸣潮·API] url:[{url}] params:[{params}] headers:[{header}] data:[{req_data}] raw_data:{raw_data}")
                 # 统一解析为 KuroApiResp
-                return KuroApiResp[Any].model_validate(raw_data)
+                return self.resp_model.model_validate(raw_data)
 
         async def solve_captcha():
             if not self.captcha_solver:
@@ -388,7 +389,7 @@ class KuroApi:
                     return await do_request(retry_data, client)
                 elif isinstance(res_data, dict) and res_data.get("geeTest") is True:
                     logger.warning(f"[鸣潮·API] url:[{url}] 触发验证码！")
-                    return KuroApiResp(code=-104, msg="触发验证码！请联系主人查看", data=res_data)
+                    return self.resp_model(code=-104, msg="触发验证码！请联系主人查看", data=res_data)
 
                 return response
 
@@ -401,7 +402,7 @@ class KuroApi:
                 if attempt < max_retries - 1:
                     await asyncio.sleep(retry_delay)
 
-        return KuroApiResp.err("请求服务器失败，已达最大重试次数", code=-999)
+        return self.resp_model.err("请求服务器失败，已达最大重试次数", code=-999)
 
 
 kuro_api = KuroApi()
