@@ -1,5 +1,6 @@
 import json
 import shutil
+import sys
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
@@ -62,10 +63,14 @@ ShowConfig = StringConfig(
 
 waves_templates = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"))
 
-success = None
-language = None
-cloud = None
-stamina = None
+# 热重载后沿用其他插件已登记的回调
+_STATE_KEY = "__core_kuro_config__"
+_previous = sys.modules.get(_STATE_KEY)
+success = getattr(_previous, "success", None)
+language = getattr(_previous, "language", None)
+cloud = getattr(_previous, "cloud", None)
+stamina = getattr(_previous, "stamina", None)
+sys.modules[_STATE_KEY] = sys.modules[__name__]
 
 
 def login_prefix(ev=None):
