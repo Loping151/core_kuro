@@ -575,7 +575,7 @@ class WavesUser(User, table=True):
         current_time = int(time.time())
         threshold_time = current_time - (active_days * 24 * 60 * 60)
 
-        sql = select(cls).where(
+        sql = select(func.count()).select_from(cls).where(
             and_(
                 or_(col(cls.status) == null(), col(cls.status) == ""),
                 col(cls.cookie) != null(),
@@ -586,8 +586,7 @@ class WavesUser(User, table=True):
         )
 
         result = await session.execute(sql)
-        data = result.scalars().all()
-        return len(data)
+        return result.scalar_one()
 
     @classmethod
     @with_read_session
