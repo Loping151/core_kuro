@@ -1,7 +1,9 @@
 import sys
 import json
+import time
 import asyncio
-from typing import Any, Dict, List, Union, Literal, Mapping, Optional
+from typing import Any, Dict, List, Tuple, Union, Literal, Mapping, Optional
+from urllib.parse import urlsplit
 
 import aiohttp
 from gsuid_core.logger import logger
@@ -34,6 +36,9 @@ from .api import (
     FIND_ROLE_LIST_URL,
 )
 
+READ_PATHS = ("/aki/", "/haru/", "/gamer/", "/user/login/log", "/user/role/")
+PROXY_SESSION_SECONDS = 30
+
 
 class KuroApi:
     resp_model = KuroApiResp
@@ -53,11 +58,12 @@ class KuroApi:
             return (KuroConfig.get_config("KuroUrlProxyUrl").data or MAIN_URL).rstrip("/") + url[len(MAIN_URL) :]
         return url
 
-    _sessions: Dict[str, aiohttp.ClientSession] = {}
+    _sessions: Dict[Tuple[Optional[str], int], aiohttp.ClientSession] = {}
     _session_lock = asyncio.Lock()
 
     async def get_session(self, proxy: Optional[str] = None) -> aiohttp.ClientSession:
-        key = f"{proxy or 'no_proxy'}"
+        slot = int(time.monotonic() // PROXY_SESSION_SECONDS) if proxy else 0
+        key = (proxy, slot)
 
         if key in self._sessions and not self._sessions[key].closed:
             return self._sessions[key]
@@ -71,6 +77,8 @@ class KuroApi:
             )
 
             self._sessions[key] = session
+            for old in [k for k in self._sessions if k[0] and k[1] < slot - 4]:
+                await self._sessions.pop(old).close()
             return session
 
     # 与 utils.at_help.is_intl_uid 同一判定 (>=2e8 即国际服),
@@ -316,6 +324,7 @@ class KuroApi:
         if header is None:
             header = await get_base_header()
 
+        is_read = max_retries > 1 and urlsplit(url).path.startswith(READ_PATHS)
         url = self._url(url)
         proxy_url = self._proxy(sys._getframe(1).f_code.co_name)
 
@@ -328,7 +337,7 @@ class KuroApi:
                 json=json_data,
                 data=req_data,
                 proxy=proxy_url,
-                timeout=ClientTimeout(total=10),
+                timeout=timeout,
             ) as resp:
                 try:
                     raw_data = await resp.json()
@@ -358,8 +367,12 @@ class KuroApi:
             return {"code": -999, "data": "验证码破解失败"}
 
         for attempt in range(max_retries):
+            if is_read and attempt == 0:
+                timeout, delay = ClientTimeout(total=4, connect=1.5 if proxy_url else None), 0.2
+            else:
+                timeout, delay = ClientTimeout(total=10), retry_delay
             try:
-                client = await self.get_session(proxy=proxy_url)
+                client = await self.get_session(proxy=proxy_url and f"{proxy_url}#{attempt}")
                 if not client:
                     logger.warning(f"[鸣潮·API] url:[{url}] 获取session失败")
                     continue
@@ -396,11 +409,11 @@ class KuroApi:
             except aiohttp.ClientError as e:
                 logger.warning(f"[鸣潮·API] url:[{url}] 网络请求失败, 尝试次数 {attempt + 1}", e)
                 if attempt < max_retries - 1:
-                    await asyncio.sleep(retry_delay)
+                    await asyncio.sleep(delay)
             except Exception as e:
                 logger.warning(f"[鸣潮·API] url:[{url}] 发生未知错误, 尝试次数 {attempt + 1}", e)
                 if attempt < max_retries - 1:
-                    await asyncio.sleep(retry_delay)
+                    await asyncio.sleep(delay)
 
         return self.resp_model.err("请求服务器失败，已达最大重试次数", code=-999)
 
